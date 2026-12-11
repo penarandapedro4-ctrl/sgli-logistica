@@ -1,0 +1,23 @@
+{
+  "name": "sgli-logistica",
+  "version": "1.0.0",
+  "description": "Prototipo funcional del Sistema de Gestión Logística Integral (SGLI) - Transportes y Logística del Norte S.A.S.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "cobertura": "vitest run --coverage"
+  },
+  "author": "Pedro Alonso Peñaranda Duran",
+  "license": "MIT",
+  "devDependencies": {
+    "@vitest/coverage-v8": "^3.2.7",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  },
+  "private": true,
+  "type": "module"
+}
