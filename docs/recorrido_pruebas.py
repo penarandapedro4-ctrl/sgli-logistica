@@ -1,0 +1,83 @@
+import sys, json
+from playwright.sync_api import sync_playwright
+URL = 'http://localhost:4173/'
+OUT = '/home/claude/sgli-eval/capturas/'
+errores, hallazgos = [], []
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    pg = b.new_page(viewport={'width': 1366, 'height': 900})
+    pg.on('console', lambda m: m.type == 'error' and errores.append(m.text))
+    pg.on('pageerror', lambda e: errores.append(str(e)))
+    pg.goto(URL); pg.wait_for_selector('#form-ingreso')
+    pg.screenshot(path=OUT+'01-ingreso.png')
+    # HU1: clave errónea
+    pg.fill('#correo', 'admin@logistica.com'); pg.fill('#clave', 'malaclave'); pg.click('#entrar')
+    pg.wait_for_function("document.querySelector('#error').textContent.length>0")
+    hallazgos.append(('login-error', pg.inner_text('#error')))
+    pg.screenshot(path=OUT+'02-ingreso-error.png')
+    # acceso sin sesión a ruta protegida
+    pg.fill('#clave', 'Admin2026*'); pg.click('#entrar'); pg.wait_for_selector('#indicadores .indicador')
+    pg.wait_for_timeout(2500)
+    pg.screenshot(path=OUT+'03-panel.png', full_page=True)
+    hallazgos.append(('indicadores', pg.inner_text('#indicadores')))
+    hallazgos.append(('alerta', pg.inner_text('#alertas')))
+    # HU3 filtros
+    pg.select_option('#f-estado', 'sin-senal'); pg.wait_for_timeout(300)
+    hallazgos.append(('filtro sin señal', pg.inner_text('#conteo')))
+    pg.select_option('#f-estado', 'todos'); pg.select_option('#f-zona', 'industrial'); pg.wait_for_timeout(300)
+    hallazgos.append(('filtro zona industrial', pg.inner_text('#conteo')))
+    pg.select_option('#f-zona', 'bodega'); pg.wait_for_timeout(300)
+    hallazgos.append(('filtro bodega', pg.inner_text('#conteo')))
+    pg.select_option('#f-zona', 'todas'); pg.fill('#f-texto', 'TLN105'); pg.wait_for_timeout(300)
+    pg.click('tr[data-placa="TLN105"]'); pg.wait_for_timeout(300)
+    pg.screenshot(path=OUT+'04-filtro-placa.png', full_page=True)
+    pg.fill('#f-texto', '')
+    # HU5 despachos
+    pg.click('a[href="#despachos"]'); pg.wait_for_selector('#form-envio')
+    pg.select_option('#e-cliente', 'u-cli1'); pg.fill('#e-dest', 'Almacén Calle 10'); pg.select_option('#e-zona', 'patios'); pg.fill('#e-peso', '2500')
+    pg.click('#registrar'); pg.wait_for_timeout(400)
+    pg.screenshot(path=OUT+'05-despachos-registro.png', full_page=True)
+    nueva = pg.inner_text('.aviso')
+    hallazgos.append(('registro', nueva))
+    guia = nueva.split()[1]
+    pg.click(f'button[data-accion="asignar"][data-guia="{guia}"]'); pg.wait_for_timeout(400)
+    pg.screenshot(path=OUT+'06-despachos-asignado.png', full_page=True)
+    # validación: peso vacío
+    pg.fill('#e-dest', 'Prueba'); pg.fill('#e-peso', ''); pg.click('#registrar'); pg.wait_for_timeout(300)
+    hallazgos.append(('peso vacío', pg.evaluate("[...document.querySelectorAll('.aviso')].map(a=>a.textContent).join(' | ')")))
+    # admin intenta abrir vista de conductor
+    pg.goto(URL+'#conductor'); pg.wait_for_timeout(500)
+    hallazgos.append(('admin→#conductor redirige a', pg.evaluate('location.hash')))
+    pg.click('#salir'); pg.wait_for_selector('#form-ingreso')
+    pg.goto(URL+'#panel'); pg.wait_for_timeout(300)
+    hallazgos.append(('sin sesión→#panel redirige a', pg.evaluate('location.hash')))
+    # HU6 conductor (vista móvil)
+    pg.set_viewport_size({'width': 420, 'height': 860})
+    pg.fill('#correo', 'conductor1@logistica.com'); pg.fill('#clave', 'Driver2026*'); pg.click('#entrar'); pg.wait_for_selector('#vehiculo h2')
+    pg.screenshot(path=OUT+'07-conductor.png', full_page=True)
+    pg.click('#iniciar'); pg.wait_for_timeout(300)
+    pg.check('#sin-red'); pg.click('#reportar'); pg.click('#reportar'); pg.wait_for_timeout(300)
+    pg.screenshot(path=OUT+'08-conductor-sin-senal.png', full_page=True)
+    hallazgos.append(('cola', pg.inner_text('#estado-red')))
+    pg.uncheck('#sin-red'); pg.wait_for_timeout(300)
+    hallazgos.append(('tras reconectar', pg.inner_text('#estado-red')))
+    pg.screenshot(path=OUT+'09-conductor-sincronizado.png', full_page=True)
+    pg.click('#entregar'); pg.wait_for_timeout(300)
+    hallazgos.append(('entrega', pg.inner_text('#envio')))
+    pg.click('#salir'); pg.wait_for_selector('#form-ingreso')
+    # HU7 cliente
+    pg.set_viewport_size({'width': 1366, 'height': 900})
+    pg.fill('#correo', 'cliente@logistica.com'); pg.fill('#clave', 'Cliente2026*'); pg.click('#entrar'); pg.wait_for_selector('#lista tbody tr')
+    pg.fill('#guia', 'SG-10001'); pg.click('#consultar'); pg.wait_for_timeout(300)
+    pg.screenshot(path=OUT+'10-cliente-consulta.png', full_page=True)
+    pg.fill('#guia', 'SG-10002'); pg.click('#consultar'); pg.wait_for_timeout(300)
+    hallazgos.append(('guía ajena', pg.inner_text('#resultado')))
+    pg.fill('#guia', 'sg-77777'); pg.click('#consultar'); pg.wait_for_timeout(300)
+    hallazgos.append(('guía inexistente', pg.inner_text('#resultado')))
+    # persistencia: recargar
+    pg.reload(); pg.wait_for_selector('#lista tbody tr')
+    hallazgos.append(('tras recargar hash', pg.evaluate('location.hash')))
+    hallazgos.append(('fila nueva guía', guia in pg.inner_text('#lista')))
+    b.close()
+for k, v in hallazgos: print(f'- {k}: {v!r}'[:300])
+print('ERRORES CONSOLA:', errores)
